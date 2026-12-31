@@ -79,7 +79,15 @@ For a custom title, genre or description, use a UTF-8 JSON object like this one.
 
 Your videos appear first, followed by up to ten Blender open films from `examples/` (about 383 MiB). Set `DIM_SAMPLES=0` in a `.env` file beside Compose and run `docker compose up -d` to disable them. The optional WebM files are mounted read-only and excluded from builds and source downloads. [Film and artwork credits](web/credits.html) are also available in the app.
 
-This drive uses FAT32. Each individual file must be smaller than 4 GiB. For larger files, point `DIM_MEDIA` at an absolute path on a filesystem that supports them. Use a distinct state directory for unrelated collections, since watch history is keyed by relative path.
+FAT32 limits each file to less than 4 GiB. For a Linux-only drive, ext4 supports larger movies and Unix permissions. You can also point `DIM_MEDIA` at an absolute path on another filesystem. Use a distinct state directory for unrelated collections, since watch history is keyed by relative path.
+
+## Moving to a new drive
+
+1. From `platform/`, run `docker compose down`. Back up `../data/`, `state/`, `.env` and `examples/` to a separate disk. Keep this backup private. The database contains accounts, session records and watch history. Verify the copies before formatting anything.
+2. Close terminals and apps using the drive. If reformatting, check the volume ID and hardware serial first. Formatting erases the selected partition.
+3. On the mounted destination, create a writable `movies/` directory. From that directory, run `git clone git@github.com:kaclark/dim-facil.git platform`.
+4. Restore the video files and sidecars into `movies/data/`. Restore the saved contents of `state/` and `examples/` and the original `.env` under `movies/platform/`. Confirm the configured container user can write to `state/`.
+5. From `movies/platform/`, run `docker compose up -d --build --wait`. Verify the library and your existing login. If the app asks you to create an administrator again, check that the restored `state/dim.db` is mounted before continuing.
 
 ## Remote metadata
 
