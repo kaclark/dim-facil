@@ -54,6 +54,15 @@ def exercise():
     assert request("/app.wasm")[0].startswith(b"\x00asm")
     assert b"manifest.json" in request("/")[0]
     assert b"standalone" in request("/manifest.json")[0]
+    assert b"/report.html" in request("/")[0]
+    assert b"/launch.mp4" in request("/report.html")[0]
+    assert request("/report.wasm")[0].startswith(b"\x00asm")
+    assert request("/report.pdf")[0].startswith(b"%PDF")
+    assert request("/report.typ")[1].get_content_type() == "text/plain"
+    captions, headers = request("/launch.vtt")
+    assert captions.startswith(b"WEBVTT") and headers.get_content_type() == "text/vtt"
+    clip, headers = request("/launch.mp4", headers={"Range": "bytes=0-15"}, status=206)
+    assert clip[4:8] == b"ftyp" and headers.get_content_type() == "video/mp4"
     rows = wait_for(catalog)
     assert len(rows) == 2, rows
     film = next(row for row in rows if row[1] == "Movie & Friends")

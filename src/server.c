@@ -113,6 +113,8 @@ int main(void) {
     static fio_io_async_s queue;
     fio_io_async_attach(&queue, 4);
     fio_http_mimetype_register("wasm", 4, FIO_STR_INFO1("application/wasm"));
+    fio_http_mimetype_register("vtt", 3, FIO_STR_INFO1("text/vtt; charset=utf-8"));
+    fio_http_mimetype_register("typ", 3, FIO_STR_INFO1("text/plain; charset=utf-8"));
     if (!fio_http_listen("tcp://0.0.0.0:8000", .on_http = request, .queue = &queue,
                          .public_folder = FIO_STR_INFO1("web"), .max_body_size = 4096,
                          .max_age = 0))
