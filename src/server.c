@@ -41,7 +41,8 @@ static bool get_range(fio_str_info_s range, long long size, long long *first, lo
 }
 static void send_asset(Http *h, int id, const char *kind) {
     const char *type = NULL;
-    int fd = open_asset(id, kind, &type);
+    int fd =
+        !strncmp(kind, "dash/", 5) ? dash_file(id, kind + 5, &type) : open_asset(id, kind, &type);
     struct stat st;
     if (fd < 0 || fstat(fd, &st) || st.st_size <= 0) {
         if (fd >= 0) close(fd);
@@ -68,6 +69,18 @@ static void send_asset(Http *h, int id, const char *kind) {
 static bool equals(fio_str_info_s a, const char *b) {
     return a.len == strlen(b) && !memcmp(a.buf, b, a.len);
 }
+static void json(Http *h, char *data) {
+    if (!data) return reply(h, 502, "Could not retrieve metadata");
+    header(h, "content-type", "application/json");
+    fio_http_write(h, .buf = data, .len = strlen(data), .dealloc = sqlite3_free, .finish = 1);
+}
+static bool body_text(Http *h, char *dest, size_t cap) {
+    fio_str_info_s value = fio_http_body_read(h, cap);
+    if (value.len >= cap || (value.len && memchr(value.buf, 0, value.len))) return false;
+    if (value.len) memcpy(dest, value.buf, value.len);
+    dest[value.len] = 0;
+    return true;
+}
 static void request(Http *h) {
     fio_str_info_s method = fio_http_method(h), path = fio_http_path(h);
     bool post = equals(method, "POST");
@@ -79,8 +92,48 @@ static void request(Http *h) {
     if (post && !equals(fio_http_request_header(h, FIO_STR_INFO1("x-dim"), 0), "1"))
         return reply(h, 403, "Missing client header");
     if (!post && equals(path, "/health")) return reply(h, 200, "ok");
+    fio_str_info_s cookie = fio_http_cookie(h, "dim_sid", 7);
+    Viewer v = identify(cookie.buf, cookie.len);
+    if (!post && equals(path, "/api/session")) {
+        return json(
+            h, sqlite3_mprintf(
+                   "{\"setup\":%d,\"user\":\"%s\",\"admin\":%d,\"revision\":%u,\"encoder\":\"%s\"}",
+                   need_setup(), v.name, v.admin, revision(), encoder_name()));
+    }
+    if (post) {
+        const char *actions[] = {"setup",    "login", "logout", "users",
+                                 "password", "reset", "toggle", NULL};
+        for (int i = 0; actions[i]; i++) {
+            char url[64];
+            snprintf(url, sizeof url, "/api/%s", actions[i]);
+            if (!equals(path, url)) continue;
+            if (i > 1 && !v.id) return reply(h, 401, "Sign in");
+            char body[1024], token[65] = {0};
+            if (!body_text(h, body, sizeof body)) return reply(h, 400, "Invalid request");
+            int status = account_request(v, actions[i], body, token);
+            explicit_bzero(body, sizeof body);
+            if (status == 200 && (*token || i == 2)) {
+                bool secure =
+                    (getenv("DIM_SECURE_COOKIE") && !strcmp(getenv("DIM_SECURE_COOKIE"), "1")) ||
+                    equals(fio_http_request_header(h, FIO_STR_INFO1("x-forwarded-proto"), 0),
+                           "https");
+                fio_http_cookie_set(
+                    h, .name = FIO_STR_INFO1("dim_sid"), .value = FIO_STR_INFO1(token),
+                    .path = FIO_STR_INFO1("/"), .http_only = 1, .secure = secure,
+                    .max_age = *token ? 604800 : -1, .same_site = FIO_HTTP_COOKIE_SAME_SITE_STRICT);
+            }
+            return reply(h, status, status == 200 ? "ok" : "Account request failed");
+        }
+    }
+    if (!v.id) return reply(h, 401, "Sign in");
+    if (!post && equals(path, "/api/users")) {
+        if (!v.admin) return reply(h, 403, "Administrator required");
+        return json(h, users());
+    }
+    if (post && equals(path, "/api/scan") && !v.admin)
+        return reply(h, 403, "Administrator required");
     if (!post && equals(path, "/api/catalog")) {
-        char *data = catalog();
+        char *data = catalog(v.id);
         if (!data) return reply(h, 500, "Database error");
         header(h, "content-type", "text/tab-separated-values; charset=utf-8");
         fio_http_write(h, .buf = data, .len = strlen(data), .dealloc = sqlite3_free, .finish = 1);
@@ -92,17 +145,33 @@ static void request(Http *h) {
     memcpy(route, path.buf, path.len);
     int n = 0;
     sscanf(route, "/api/%23[a-z]/%10[0-9]%n", kind, key, &n);
-    long long id, v;
+    long long id, value;
     if (!n || !number(key, &id) || !id || id > INT_MAX) return reply(h, 404, "Not found");
+    if (!post && route[n] == '/' && !strcmp(kind, "dash")) {
+        char asset[110];
+        snprintf(asset, sizeof asset, "dash/%s", route + n + 1);
+        return send_asset(h, id, asset);
+    }
     if (!route[n]) {
+        if (!strcmp(kind, "dash")) return reply(h, 200, dash_video(id, post));
+        if (!post && !strcmp(kind, "tracks")) return json(h, tracks(id));
+        if (post && (!strcmp(kind, "find") || !strcmp(kind, "match"))) {
+            if (!v.admin) return reply(h, 403, "Administrator required");
+            char text[256];
+            if (!body_text(h, text, sizeof text) || !*text) return reply(h, 400, "Enter a title");
+            if (!strcmp(kind, "find")) return json(h, find_matches(id, text));
+            if (!set_match(id, text)) return reply(h, 422, "Could not apply match");
+            return reply(h, 200, "ok");
+        }
         if (!strcmp(kind, "convert")) return reply(h, 200, convert_video(id, post));
         if (!post) return send_asset(h, id, kind);
     }
     if (post && route[n] == '/' && strlen(route + n + 1) < sizeof val) {
         strcpy(val, route + n + 1);
         bool save = !strcmp(kind, "save");
-        if ((save || !strcmp(kind, "progress")) && number(val, &v) && v <= (save ? 1 : INT_MAX)) {
-            if (!update(id, save, v)) return reply(h, 409, "Unable to save");
+        if ((save || !strcmp(kind, "progress")) && number(val, &value) &&
+            value <= (save ? 1 : INT_MAX)) {
+            if (!update(v.id, id, save, value)) return reply(h, 409, "Unable to save");
             return reply(h, 200, "ok");
         }
     }

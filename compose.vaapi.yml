@@ -1,0 +1,8 @@
+services:
+  dim:
+    devices:
+      - "${DIM_RENDER_DEVICE:-/dev/dri/renderD128}:/dev/dri/renderD128"
+    group_add:
+      - "${DIM_RENDER_GID:?Set DIM_RENDER_GID to the render device group ID}"
+    environment:
+      DIM_ENCODER: vaapi

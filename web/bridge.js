@@ -17,7 +17,9 @@ const decoder = new TextDecoder();
 const memory = () => new Uint8Array(app.memory.buffer);
 function string(ptr, length) {
   const bytes = memory();
-  return decoder.decode(bytes.subarray(ptr, length === undefined ? bytes.indexOf(0, ptr) : ptr + length));
+  return decoder.decode(
+    bytes.subarray(ptr, length === undefined ? bytes.indexOf(0, ptr) : ptr + length),
+  );
 }
 function toast(text) {
   clearTimeout(toastTimer);
@@ -30,6 +32,7 @@ async function request(path, post = false) {
     "/api/" + path,
     post ? { method: "POST", headers: { "X-Dim": "1" }, keepalive: true } : {},
   );
+  if (r.status === 401 && viewer?.user) location.reload();
   if (!r.ok) throw Error("Library unavailable");
   return r;
 }
@@ -137,8 +140,6 @@ const browser = {
       await request((save ? "save/" : "progress/") + id + "/" + value, true);
       if (save) {
         app.saved(id, value);
-        // Refresh the worker's read-only snapshot after a list change.
-        request("catalog").catch(() => {});
       }
     } catch {
       toast("Unable to save changes. Check the local server.");
@@ -160,8 +161,10 @@ const browser = {
     player.showModal();
     revealPlayer();
     startVideo("/api/stream/" + id);
+    playbackOptions(id);
   },
   async convert(id) {
+    stopDash();
     const current = session;
     let post = true;
     try {
@@ -212,10 +215,16 @@ video.onpause = () => {
 };
 video.onended = () => player.close();
 video.onerror = () => {
-  if (player.open) app.error(navigator.onLine ? 0 : 4);
+  if (!player.open) return;
+  if (dashController) {
+    stopDash();
+    $("#streamState").textContent = "Playback failed · Try direct play";
+    revealPlayer();
+  } else app.error(navigator.onLine ? 0 : 4);
 };
 player.onclose = () => {
   session++;
+  stopDash();
   progress(1);
   video.pause();
   video.removeAttribute("src");
@@ -232,7 +241,7 @@ window.addEventListener("beforeinstallprompt", (event) => {
   installPrompt = event;
   document.body.classList.add("installable");
 });
-window.addEventListener("online", () => refresh());
+window.addEventListener("online", () => (viewer?.user ? refresh() : location.reload()));
 window.addEventListener("offline", () => ($("#offline").hidden = false));
 window.addEventListener("resize", layout);
 document.addEventListener(
@@ -270,7 +279,7 @@ finder.oninput = () => {
   app.search();
 };
 document.addEventListener("keydown", (event) => {
-  if (panel.open || player.open || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (document.querySelector("dialog[open]") || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key === "Escape" && !$("#finder").hidden) app.act(0, 0);
   if (event.key === "/" && event.target !== finder) {
     event.preventDefault();
@@ -295,8 +304,8 @@ document.addEventListener("keydown", (event) => {
       console.warn(error);
     }
   }
-  await refresh();
+  await authenticate();
 })().catch((error) => {
   console.error(error);
-  $(".loading").textContent = "Could not start Dim. Check that WebAssembly is enabled and reload.";
+  $(".loading").textContent = "Reconnect to the Dim server and reload to sign in.";
 });

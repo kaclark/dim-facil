@@ -1,6 +1,7 @@
 **
 !Dockerfile
 !compose.yml
+!compose.vaapi.yml
 !.dockerignore
 !Makefile
 !README.md

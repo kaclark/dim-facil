@@ -12,6 +12,9 @@ services:
       - "./examples:/samples:ro"
     environment:
       DIM_SAMPLES: "${DIM_SAMPLES:-1}"
+      DIM_ENCODER: "${DIM_ENCODER:-auto}"
+      DIM_SECURE_COOKIE: "${DIM_SECURE_COOKIE:-0}"
+      DIM_AUTO_MATCH: "${DIM_AUTO_MATCH:-0}"
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

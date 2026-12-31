@@ -18,10 +18,15 @@
 #include <unistd.h>
 
 static atomic_bool scanning, scan_error;
+static pthread_mutex_t scan_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool pending;
+static atomic_uint generation = 1;
+unsigned revision(void) { return generation; }
+void changed_library(void) { generation++; }
 static int roots[2];
 static const char *database = "/state/dim.db";
 
-static sqlite3 *connect_db(void) {
+sqlite3 *connect_db(void) {
     sqlite3 *db;
     if (sqlite3_open(database, &db) != SQLITE_OK) {
         fprintf(stderr, "Cannot open %s: %s\n", database, sqlite3_errmsg(db));
@@ -30,7 +35,7 @@ static sqlite3 *connect_db(void) {
     sqlite3_busy_timeout(db, 5000);
     return db;
 }
-static sqlite3_stmt *prepare(sqlite3 *db, const char *sql) {
+sqlite3_stmt *prepare(sqlite3 *db, const char *sql) {
     sqlite3_stmt *s;
     if (sqlite3_prepare_v2(db, sql, -1, &s, NULL) != SQLITE_OK) {
         fprintf(stderr, "Database error: %s\n", sqlite3_errmsg(db));
@@ -77,7 +82,7 @@ static const char *mime_for(const char *path) {
 
 // No shell interpolation. Pass only the already-open input to the decoder.
 extern char **environ;
-static bool run(int fd, char *argv[], char *out, size_t size) {
+bool run(int fd, char *argv[], char *out, size_t size) {
     int p[2];
     if (fd < 0 || pipe2(p, O_CLOEXEC)) return false;
     posix_spawn_file_actions_t actions;
@@ -290,6 +295,7 @@ static void index_video(sqlite3 *db, int sample, const char *path) {
     if (changed) {
         duration = probe(fd, &height);
         if (found) {
+            invalidate(id);
             char old[80];
             snprintf(old, sizeof old, "/tmp/dim-%d.mp4", id);
             unlink(old);
@@ -357,6 +363,7 @@ static void walk(sqlite3 *db, int sample, int dir, const char *prefix, int depth
         scan_error = true;
         return;
     }
+    watch_dir(dir);
     struct dirent *de;
     while ((de = readdir(d))) {
         if (de->d_name[0] == '.') continue;
@@ -374,8 +381,8 @@ static void walk(sqlite3 *db, int sample, int dir, const char *prefix, int depth
     }
     closedir(d);
 }
-static void *scan_worker(void *unused) {
-    (void)unused;
+static void scan_once(void) {
+    scan_error = false;
     sqlite3 *db = connect_db();
     sqlite3_exec(db, "CREATE TEMP TABLE seen(id INTEGER PRIMARY KEY)", 0, 0, 0);
     for (int i = 0; i < 2; i++)
@@ -387,19 +394,38 @@ static void *scan_worker(void *unused) {
             0, 0))
         scan_error = true;
     sqlite3_close(db);
-    scanning = false;
+    changed_library();
+}
+// Events received during a long probe must trigger another pass.
+static void *scan_worker(void *unused) {
+    (void)unused;
+    for (;;) {
+        scan_once();
+        pthread_mutex_lock(&scan_lock);
+        bool repeat = pending;
+        scanning = repeat;
+        pending = false;
+        pthread_mutex_unlock(&scan_lock);
+        if (!repeat) break;
+    }
+    auto_matches();
     return NULL;
 }
 bool scan(void) {
-    if (atomic_exchange(&scanning, true)) return true;
-    scan_error = false;
-    pthread_t thread;
-    if (pthread_create(&thread, NULL, scan_worker, NULL)) {
-        scanning = false;
-        return false;
+    pthread_mutex_lock(&scan_lock);
+    if (scanning) {
+        pending = true;
+    } else {
+        scanning = true;
+        pthread_t thread;
+        if (pthread_create(&thread, NULL, scan_worker, NULL))
+            scanning = false;
+        else
+            pthread_detach(thread);
     }
-    pthread_detach(thread);
-    return true;
+    bool started = scanning;
+    pthread_mutex_unlock(&scan_lock);
+    return started;
 }
 void init_library(void) {
     roots[0] = open("/library", O_DIRECTORY | O_CLOEXEC);
@@ -423,26 +449,34 @@ void init_library(void) {
         exit(1);
     }
     sqlite3_close(db);
+    init_accounts();
+    init_matcher();
+    init_encoder();
+    start_watcher();
     scan();
 }
 
 // Tab-separated fields keep the wire format simple for the freestanding
 // WebAssembly reader. The browser bridge passes the bytes through unchanged.
-char *catalog(void) {
+char *catalog(int user) {
     sqlite3 *db = connect_db();
     sqlite3_str *out = sqlite3_str_new(db);
     int busy = scanning;
     sqlite3_str_appendf(out, "%d\n", busy ? 1 : scan_error ? 2 : 0);
     sqlite3_stmt *s =
-        prepare(db, "SELECT "
-                    "id,title,year,genre,description,season,episode,sub,duration,height,art,saved,"
-                    "delta,watched,mtime "
-                    "FROM media WHERE present=1 AND (sample=0 OR ?1) "
-                    "ORDER BY sample, CASE WHEN sample=1 THEN rank ELSE -id END LIMIT ?2");
+        prepare(db, "SELECT m.id,coalesce(r.title,m.title),coalesce(r.year,m.year),"
+                    "coalesce(r.genre,m.genre),coalesce(r.description,m.description),"
+                    "season,episode,sub,duration,height,art,coalesce(h.saved,0),"
+                    "coalesce(h.delta,0),coalesce(h.watched,0),mtime,coalesce(r.external,'') "
+                    "FROM media m LEFT JOIN history h ON h.mid=m.id AND h.uid=?3 "
+                    "LEFT JOIN matches r ON r.mid=m.id "
+                    "WHERE present=1 AND (sample=0 OR ?1) "
+                    "ORDER BY sample,CASE WHEN sample=1 THEN rank ELSE -m.id END LIMIT ?2");
+    sqlite3_bind_int(s, 3, user);
     sqlite3_bind_int(s, 1, roots[1] >= 0);
     sqlite3_bind_int(s, 2, busy ? 60 : 10000);
     while (sqlite3_step(s) == SQLITE_ROW) {
-        for (int i = 0; i < 15; i++) {
+        for (int i = 0; i < 16; i++) {
             const unsigned char *field = sqlite3_column_text(s, i);
             if (i) sqlite3_str_appendchar(out, 1, '\t');
             for (int j = 0; field && field[j] && j < (i == 4 ? 1024 : 256); j++)
@@ -455,13 +489,19 @@ char *catalog(void) {
     sqlite3_close(db);
     return data;
 }
-bool update(int id, bool saved, int value) {
+bool update(int user, int id, bool saved, int value) {
     sqlite3 *db = connect_db();
     sqlite3_stmt *s = prepare(
-        db, saved ? "UPDATE media SET saved=? WHERE id=? AND present=1"
-                  : "UPDATE media SET delta=?,watched=unixepoch() WHERE id=? AND present=1");
-    sqlite3_bind_int(s, 1, value);
+        db,
+        saved ? "INSERT INTO history(uid,mid,saved) SELECT ?1,id,?3 FROM media WHERE id=?2 AND "
+                "present=1 "
+                "ON CONFLICT(uid,mid) DO UPDATE SET saved=excluded.saved"
+              : "INSERT INTO history(uid,mid,delta,watched) SELECT ?1,id,?3,unixepoch() FROM media "
+                "WHERE id=?2 AND present=1 "
+                "ON CONFLICT(uid,mid) DO UPDATE SET delta=excluded.delta,watched=excluded.watched");
+    sqlite3_bind_int(s, 1, user);
     sqlite3_bind_int(s, 2, id);
+    sqlite3_bind_int(s, 3, value);
     bool ok = sqlite3_step(s) == SQLITE_DONE && sqlite3_changes(db);
     sqlite3_finalize(s);
     sqlite3_close(db);
@@ -477,7 +517,10 @@ int open_asset(int id, const char *kind, const char **mime) {
     if (sqlite3_step(s) == SQLITE_ROW) {
         int sample = sqlite3_column_int(s, 0);
         const char *path = col(s, 1);
-        if (!strcmp(kind, "stream")) {
+        if (!strcmp(kind, "original")) {
+            *mime = mime_for(path);
+            fd = media_fd(sample, path);
+        } else if (!strcmp(kind, "stream")) {
             if (!sample) {
                 char name[128];
                 snprintf(name, sizeof name, "/tmp/dim-%d.mp4", id);
@@ -514,69 +557,4 @@ int open_asset(int id, const char *kind, const char **mime) {
     sqlite3_finalize(s);
     sqlite3_close(db);
     return fd;
-}
-
-// One bounded compatibility encode at a time. A completed MP4 supports
-// the same seek and resume path as an original file.
-static atomic_int current_job, failed_job;
-static void *encode(void *arg) {
-    (void)arg;
-    int id = current_job;
-    const char *type;
-    int fd = open_asset(id, "stream", &type);
-    char name[128];
-    snprintf(name, sizeof name, "/tmp/dim-%d.mp4", id);
-    char *cmd[] = {
-        "timeout",
-        "14400",
-        FFMPEG,
-        INPUT,
-        "-map",
-        "0:v:0",
-        "-map",
-        "0:a:0?",
-        "-vf",
-        "scale='min(iw,1920)':-2:force_original_aspect_ratio=decrease:force_divisible_by=2",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:v",
-        "libx264",
-        "-threads",
-        "3",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-c:a",
-        "aac",
-        "-ac",
-        "2",
-        "-movflags",
-        "+faststart",
-        "/tmp/encoding.mp4",
-        NULL};
-    if (!run(fd, cmd, NULL, 0) || rename("/tmp/encoding.mp4", name)) {
-        unlink("/tmp/encoding.mp4");
-        failed_job = id;
-    }
-    if (fd >= 0) close(fd);
-    current_job = 0;
-    return NULL;
-}
-const char *convert_video(int id, bool start) {
-    char name[128];
-    snprintf(name, sizeof name, "/tmp/dim-%d.mp4", id);
-    if (!access(name, R_OK)) return "ready";
-    if (current_job == id) return "working";
-    if (!start) return failed_job == id ? "failed" : "idle";
-    int expected = 0;
-    if (!atomic_compare_exchange_strong(&current_job, &expected, id)) return "busy";
-    failed_job = 0;
-    pthread_t t;
-    if (pthread_create(&t, NULL, encode, NULL)) {
-        current_job = 0;
-        return "failed";
-    }
-    pthread_detach(t);
-    return "working";
 }

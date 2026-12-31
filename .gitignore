@@ -8,3 +8,4 @@ web/report.wasm
 docs/media-inventory.csv
 *.dat
 *.wav
+server.o

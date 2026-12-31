@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="dark" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; object-src 'none'; base-uri 'none'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'"
     />
     <title>Dim • Home</title>
     <link rel="icon" href="/icon-192.png" />
@@ -15,6 +15,8 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="preload" href="/dm.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/style.css" />
+    <script src="/accounts.js" defer></script>
+    <script src="/media.js" defer></script>
     <script src="/bridge.js" defer></script>
   </head>
   <body>
@@ -37,7 +39,9 @@
       <symbol id="left" viewBox="0 0 24 24"><path d="M15 4L7 12 15 20" /></symbol>
       <symbol id="down" viewBox="0 0 24 24"><path d="M5 9L12 16 19 9" /></symbol>
       <symbol id="refresh" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6" /></symbol>
-      <symbol id="list" viewBox="0 0 24 24"><path d="M5 5Q5 3 7 3H17Q19 3 19 5V21L12 16L5 21Z" /></symbol>
+      <symbol id="list" viewBox="0 0 24 24">
+        <path d="M5 5Q5 3 7 3H17Q19 3 19 5V21L12 16L5 21Z" />
+      </symbol>
     </svg>
     <header>
       <button class="brand" data-a="0" aria-label="Dim home">dim</button>
@@ -69,12 +73,22 @@
       />
     </section>
     <main><p class="loading">Loading your library…</p></main>
+    <dialog class="sheet" id="gate" aria-labelledby="accountTitle"></dialog>
+    <dialog class="sheet" id="matcher" aria-labelledby="matchTitle"></dialog>
     <dialog id="panel" aria-label="Details"></dialog>
     <dialog id="player" aria-label="Player">
       <div class="playerTop">
         <button aria-label="Close player" data-a="14">
           <svg><use href="#close" /></svg></button
         ><strong></strong>
+        <span id="streamState" role="status"></span>
+        <select id="quality" aria-label="Video quality" hidden>
+          <option value="-1">Direct play</option>
+          <option value="0">Adaptive</option>
+          <option value="1">Low</option>
+          <option value="2">High</option>
+        </select>
+        <select id="audio" aria-label="Audio track" hidden></select>
       </div>
       <video controls playsinline></video>
       <div id="fallback" hidden></div>

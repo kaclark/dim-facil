@@ -228,18 +228,18 @@
 
 #chapter(5)[
   #sub[Reviewing the upstream design]
-  I reviewed #link("https://github.com/Dusk-Labs/dim/tree/d9a4bd0b7e985398ee4f494bf6da8884ab84b8ef")[Dusk-Labs/Dim at revision d9a4bd0]. The Rust backend separates scanning, media matching, user progress, dashboard routes and streaming. The frontend requests a featured banner and rows of cards. The port keeps the interaction between those pieces and narrows the deployment to one viewer on one computer.
+  I reviewed #link("https://github.com/Dusk-Labs/dim/tree/d9a4bd0b7e985398ee4f494bf6da8884ab84b8ef")[Dusk-Labs/Dim at revision d9a4bd0]. The Rust backend separates scanning, media matching, user progress, dashboard routes and streaming. The frontend requests a featured banner and rows of cards. The port keeps the interaction between those pieces and lets several viewers share one mounted collection.
 
   *Scanning.* The reference scanner in `dim-core/src/scanner/` uses FFprobe and filename metadata. The port's `src/library.c` walks the mounted tree, identifies episodes and stores file records in SQLite. Metadata can come from a local JSON file alongside a video.
 
   *Dashboard.* The reference routes in `dim-web/src/routes/dashboard.rs` assemble featured titles and rows such as recently added and continue watching. Dim on the drive serves a compact catalog. C compiled to WebAssembly determines which entries appear in each view. The initial screen favors local titles, and a separate list keeps track of saved items.
 
-  *Progress.* The original database code in `dim-database/src/progress.rs` stores time against a user and media record. This version keeps a single position and timestamp per file. Returning to a title on the same server restores its last position.
+  *Progress.* The original database code in `dim-database/src/progress.rs` stores time against a user and media record. This version keeps separate saved lists, positions and timestamps for each viewer. Returning to a title on the same server restores its last position.
 
-  *Transport.* The reference stream routes coordinate manifests and chunks. This implementation supports direct file delivery and HTTP byte ranges, with an optional software conversion for incompatible formats. Chapter 8 explains the cost of that decision.
+  *Transport.* The reference stream routes coordinate manifests and chunks. This implementation supports direct file delivery and HTTP byte ranges, plus on-demand MP4 and adaptive DASH encoding. Chapter 8 explains how the player switches quality and audio.
 
-  #sub[What the smaller deployment leaves out]
-  There are no user accounts, authentication, remote matching, automatic filesystem watcher, adaptive DASH renditions, alternate audio selection or hardware encoding. This is a behavioral port with its own schema and protocol. Pointing it at an upstream database is unsupported.
+  #sub[Who can watch]
+  A one-time code on the drive authorizes the first administrator, who inherits the old shared watch history. The administrator creates viewer accounts. The server verifies passwords with libsodium and checks a session cookie before returning the catalog, personal artwork, captions or any media bytes. Disabling access revokes that viewer’s sessions. The port has its own schema and protocol.
 
   #sub[Dependencies and licenses]
   The server compiles against the #link("https://github.com/facil-io/cstl/tree/983fbecaf4ec3397c945e0125068478be4415ed4")[facil.io C STL header at 983fbec] under MIT. The application source ships under AGPLv3. DM Sans has its own SIL Open Font License. The Source code link serves an archive generated at build time.
@@ -250,7 +250,7 @@
   A real import began by checking that the source was a regular file, the destination had room and there was no conflicting filename. I copied the MP4 to a hidden temporary file in the data directory. I flushed the write, compared the two files byte by byte and renamed the verified copy. A separate JSON file supplied the display capitalization. The original stayed on its source drive.
 
   #sub[What the scanner sees]
-  Compose exposes the host's data directory at `/library` and optional examples at `/samples`. Both mounts are read-only. A third directory, `/state`, holds the database and derived images and captions. At startup or on a manual rescan the server starts a background thread. It skips hidden entries and symbolic links and descends up to 40 levels. Linux openat2 constrains file opens to the selected root.
+  Compose exposes the host's data directory at `/library` and optional examples at `/samples`. Both mounts are read-only. A third directory, `/state`, holds the database and derived images and captions. Linux inotify watches directories for writes, moves and deletions. A background scan combines bursts of changes, and periodic checks catch missed events. It skips hidden entries and symbolic links and descends up to 40 levels. Linux openat2 constrains file opens to the selected root.
 
   A filename like `Field Notes (2019).mp4` supplies a title and year. `Field Notes S01E03.mkv` supplies a season and episode. Matching JSON can supply title, year, genre and description. A same-name JPEG takes precedence over an extracted frame. An example sidecar looks like this.
 
@@ -263,6 +263,9 @@
 
   A WebVTT file is served as a caption track. If only an SRT file exists, FFmpeg writes a WebVTT copy under the state directory. Movies and captions use file IDs in browser URLs.
 
+  #sub[Matching a title]
+  An administrator can send a search title to Cinemeta, review the results and select a match. SQLite stores the returned fields separately so removing a match restores local metadata. Automatic searches require an explicit opt-in. Only files present on the mounts appear in the library.
+
   #sub[What survives a scan]
   The combination of library type and relative path identifies an entry. An upsert refreshes metadata while retaining its saved flag and progress. The scanner records the paths it sees and hides missing ones after a successful pass. A rename can create a fresh history entry. Reusing a path for a different movie can carry over the previous position.
 ]
@@ -271,7 +274,7 @@
   #sub[Which code runs where]
   The native executable handles HTTP requests, filesystem access, the SQLite database and FFmpeg subprocesses. The browser loads `app.wasm` from the same server. Clang compiles `src/app.c` for a freestanding wasm32 target with no C standard library or JavaScript framework.
 
-  The server sends one tab-separated row per title. Its fields are ID, title, year, genre, description, season, episode, caption status, duration, height, art key, saved flag, playback position, last watch time and modification time. The browser binding copies the bytes into WebAssembly memory. C splits the fields, builds an index of matching entries and escapes text before inserting it into markup.
+  The server sends one tab-separated row per title. Its fields are ID, title, year, genre, description, season, episode, caption status, duration, height, art key, saved flag, playback position, last watch time, modification time and optional external ID. The browser binding copies the bytes into WebAssembly memory. C splits the fields, builds an index of matching entries and escapes text before inserting it into markup.
 
   #sub[How a click becomes a screen]
   The interface uses action numbers and item indices on buttons. The browser forwards a click to the exported C action handler. C chooses a page, applies the relevant filter and constructs markup. The browser host writes that markup into the page. The same model powers search, episode selection, featured titles and My List.
@@ -285,7 +288,7 @@
   The dark background and green primary action echo the requested streaming-service style. DM Sans, the Dim wordmark, outlines, title artwork and spacing establish the hierarchy. Large screens put text beside a landscape backdrop. On a phone, the picture moves above the controls. Media queries keep the main buttons within reach. The app honors reduced-motion preferences in its CSS.
 
   #sub[What offline means]
-  The manifest defines standalone launch behavior and icons. A service worker caches the shell, the last complete catalog and viewed artwork. The first page waits briefly for worker control so the initial index can be cached. A browser can still show old titles while disconnected. Starting a movie or saving a change needs the server. Clearing site data removes that browser copy.
+  The manifest defines standalone launch behavior and icons. The service worker caches the shell, report and public assets. It deletes the previous shared library cache on activation. Reading private titles and artwork, playing media and saving changes require the server. The browser checks for a changed catalog revision every six seconds while signed in.
 ]
 
 #chapter(8)[
@@ -294,10 +297,7 @@
 
   The browser may only need a section of the file. Asking for bytes 200 through 299 means exactly 100 bytes because both endpoints count. A successful request receives status 206 and a Content-Range header with the selected offsets and full length. The server passes the file descriptor, starting offset and byte count to facil.io.
 
-  ```sh
-  curl -sS -D - -o /dev/null -r 200-299 \
-    http://localhost:9887/api/stream/11
-  ```
+  To inspect a range, open the network panel while signed in and seek within the movie. Select the stream request and compare its Range and Content-Range headers. Requests without a valid session receive status 401.
 
   The server accepts a single closed, open-ended or suffix range. It clamps an oversized end to the last byte and rejects unsatisfiable or multiple ranges with status 416. Seeking relies on the browser understanding the video's container index and codec. A successful HTTP response alone cannot prove a decoder works.
 
@@ -305,6 +305,11 @@
   An MP4 filename describes a container. The streams inside might use AV1, H.264 or another codec. If native playback fails, Convert to MP4 asks FFmpeg for a compatibility copy. It selects the first video stream and optional first audio stream, encodes H.264 with 4:2:0 pixel format, and encodes stereo AAC. The width is limited to 1920 pixels.
 
   The server runs one conversion at a time with a four-hour timeout. It waits for a complete, seekable file before playback. Temporary output lives inside the container and can consume substantial host storage. Removing the container discards the copy. The original remains on the read-only mount.
+
+  #sub[Adaptive video and alternate audio]
+  Choosing Adaptive tells FFmpeg to produce two H.264 renditions with aligned four-second segments and a separate AAC stream for each audio track. The player can start as soon as segments appear. The WebAssembly selector uses recent download speed and buffered time to decide which rendition to request next. A browser binding reads the DASH manifest and appends segments through Media Source Extensions. Changing languages reopens the stream at the current position.
+
+  A Compose override grants access to a Linux render device. The server performs a short VA-API encode at startup. It retries a failed hardware job with the software encoder. Direct playback avoids both encoding paths.
 
   #sub[Remembering a position]
   The C client checks media time updates and usually persists a change of at least ten seconds. Pause and close request a final update. At the end the position resets to zero, taking the film off Continue Watching. An unexpected power loss can discard the latest unsaved seconds.
@@ -356,7 +361,7 @@
   The repository excludes personal videos, local watch history and temporary production files. The rendered launch movie is preserved separately from the original editing environment. The downloadable application source archive also excludes private media and state.
 
   #sub[Checks and safe shutdown]
-  The isolated smoke test generates fixtures, checks metadata and captions, compares ranges, restarts its container, verifies persistence and tests conversion and a rescan. Browser checks cover actual decoding, keyboard and pointer actions, layout and first-visit offline browsing. Installability checks were run in Chromium.
+  The isolated smoke test generates fixtures, checks metadata and captions, compares ranges, restarts its container, verifies account isolation and persistence, and tests automatic scans, MP4 conversion and multi-track DASH output. Browser checks cover actual decoding, keyboard and pointer actions, layout, seeking and quality changes. Installability checks were run in Chromium.
 
-  The host binds to loopback on port 9887 and forwards to port 8000 inside the container. Keep the service local because it has no authentication. FAT32 limits a single file to less than 4 GiB. Before ejecting the drive, run `docker compose down`, leave the mounted directory and use the operating system's eject command. Back up the media and state separately before any future filesystem change.
+  The host binds to loopback on port 9887 and forwards to port 8000 inside the container. Create the administrator using the code in `state/setup-code`. Remote access requires an HTTPS proxy to protect credentials in transit. FAT32 limits a single file to less than 4 GiB. Before ejecting the drive, run `docker compose down`, leave the mounted directory and use the operating system's eject command. Back up the media and state separately before any future filesystem change.
 ]

@@ -16,11 +16,12 @@ HOST(install) void install(void);
 #define MAX_ITEMS 10000
 #define PAGE_SIZE 60
 typedef struct {
-    char *title, *year, *genre, *text, *art, *version;
+    char *title, *year, *genre, *text, *art, *version, *external;
     int id, season, episode, captions, duration, height, saved, delta, watched;
 } Movie;
 static Movie items[MAX_ITEMS];
 static char data[24 * 1024 * 1024], html[6 * 1024 * 1024], query[512];
+static int admin;
 static int count, page, slide, used, detail = -1, playing = -1, limit = PAGE_SIZE, scan_state;
 static int nitems, indices[MAX_ITEMS], features[5], nfeatures;
 static const char *pages[] = {"Home",
@@ -362,8 +363,8 @@ static void empty(void) {
     raw("<div class=empty>");
     if (!count) {
         raw(scan_state == 1 ? "<h2>Scanning your library…</h2>"
-                            : "<h2>Your library is empty</h2><p>Copy videos into the data folder, "
-                              "then rescan.</p>");
+                            : "<h2>Your library is empty</h2><p>Copy videos into the data folder. "
+                              "Dim watches for changes.</p>");
     } else if (page == SAVED) {
         icon("list");
         raw("<h2>Save something for later</h2><p>Choose + My List on a title to keep it here.</p>");
@@ -378,7 +379,7 @@ static void empty(void) {
             "folder.</p>");
     else
         raw("<h2>No titles here yet</h2>");
-    if (scan_state != 1) {
+    if (admin && scan_state != 1) {
         button(SCAN, 0, "save", 0);
         icon("refresh");
         raw("Rescan Library</button>");
@@ -420,7 +421,8 @@ static void render(void) {
     raw("<footer>");
     button(SETTINGS, 0, "", 0);
     raw("Manage Library</button>");
-    if (count && *items[count - 1].art) raw("<a href=/credits.html>Open films by Blender Studio</a>");
+    if (count && *items[count - 1].art)
+        raw("<a href=/credits.html>Open films by Blender Studio</a>");
     raw("<a href=/source.tar.gz download>Source code</a></footer>");
     flush(0);
 }
@@ -469,6 +471,15 @@ static void details(int i) {
         raw("</div>");
     }
     if (*m->art) raw("<a class=credit href=/credits.html>© Blender Foundation · Film credits</a>");
+    if (admin && !*m->art) {
+        raw("<button class=link data-find=");
+        num(m->id);
+        raw(" data-match=\"");
+        escaped(m->external);
+        raw("\">");
+        raw(*m->external ? "Edit metadata match" : "Find metadata");
+        raw("</button>");
+    }
     raw("</article>");
     flush(1);
 }
@@ -477,7 +488,8 @@ static void settings(void) {
     control(CLOSE, 0, "circle dismiss", "Close settings", "close");
     raw("<article class=settings><h2>My Library</h2><p>");
     int local = 0;
-    while (local < count && !*items[local].art) local++;
+    while (local < count && !*items[local].art)
+        local++;
     num(local);
     raw(local == 1 ? " local video" : " local videos");
     if (local < count) {
@@ -486,12 +498,16 @@ static void settings(void) {
         raw(count - local == 1 ? " open film" : " open films");
     }
     raw(". ");
-    raw("Copy movies or episodes into the <strong>data</strong> folder and rescan to update your "
-        "library.</p>");
+    raw("Dim watches the library for changes.</p>");
     if (count == MAX_ITEMS) raw("<p>Showing the first 10,000 files.</p>");
-    button(SCAN, 0, "play", 0);
-    icon("refresh");
-    raw("Rescan Library</button><h3>Install Dim</h3><p>Use Install app or Add to Home Screen in "
+    raw("<div class=accountActions><button class=play id=manage>My account</button>");
+    if (admin) {
+        button(SCAN, 0, "save", 0);
+        icon("refresh");
+        raw("Rescan Library</button>");
+    }
+    raw("<button class=save id=logout>Sign out</button></div><h3>Install Dim</h3><p>Use Install "
+        "app or Add to Home Screen in "
         "your browser menu. Playback requires the local server.</p>");
     button(INSTALL, 0, "save install", 0);
     raw("Install App</button>");
@@ -513,12 +529,12 @@ EXPORT(load) int load(int size) {
     data[size] = 0;
     count = 0;
     for (char *p = data + 2; *p && count < MAX_ITEMS;) {
-        char *f[15];
-        for (int k = 0; k < 15; k++) {
+        char *f[16];
+        for (int k = 0; k < 16; k++) {
             f[k] = p;
             while (*p && *p != '\t' && *p != '\n')
                 p++;
-            if (*p != (k == 14 ? '\n' : '\t')) return -1;
+            if (*p != (k == 15 ? '\n' : '\t')) return -1;
             *p++ = 0;
         }
         Movie *m = items + count++;
@@ -537,6 +553,7 @@ EXPORT(load) int load(int size) {
         m->delta = number(f[12]);
         m->watched = number(f[13]);
         m->version = f[14];
+        m->external = f[15];
     }
     detail = -1;
     render();
@@ -646,4 +663,13 @@ EXPORT(act) void act(int a, int i) {
         install();
         break;
     }
+}
+
+// Use the lower rendition to start, and reserve more headroom on an upshift.
+// Both renditions use a common four-second segment clock.
+EXPORT(role) void role(int flag) { admin = flag; }
+EXPORT(quality) int quality(int kbps, int high, int buffered, int previous, int preference) {
+    if (preference) return preference == 2;
+    if (buffered < 3) return 0;
+    return kbps > (high + 128) * (previous ? 11 : 15) / 10;
 }
