@@ -328,7 +328,7 @@
 
   *16–22 seconds.* Two phone captures pair the home screen with the saved collection. Both use the actual responsive layout.
 
-  *22–26 seconds.* The camera moves across Continue Watching so the green progress bars are easy to compare. *26–30 seconds.* The wordmark, local address and film-art credit close the piece.
+  *22–26 seconds.* The camera moves across Continue Watching so the green progress bars are easy to compare. *26–30 seconds.* The wordmark, website address and film-art credit close the piece.
 
   #sub[Picture, music and captions]
   A temporary Node canvas script laid out the captures, typography and backgrounds on a 1920 × 1080 canvas. It evaluated entrance curves and fades at 24 frames per second and piped the resulting 720 RGBA frames into FFmpeg. The encoder used H.264, CRF 17, a 4:2:0 pixel format and front-loaded MP4 metadata.

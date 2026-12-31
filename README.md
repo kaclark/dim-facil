@@ -12,7 +12,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Open [Dim on localhost](http://localhost:9887). To stop before ejecting, run these commands from the platform folder and then use the operating system's eject action.
+Open Dim in your browser using the host port shown by `docker compose ps`. To stop before ejecting, run these commands from the platform folder and then use the operating system's eject action.
 
 ```sh
 docker compose down
@@ -58,7 +58,7 @@ This drive uses FAT32. Each individual file must be smaller than 4 GiB. For larg
 
 ## Deployment and PWA
 
-- The default host port is 9887, bound only to 127.0.0.1. Set `DIM_PORT` to change it. There is one shared local profile and no authentication. Keep the loopback binding. Avoid exposing the server to untrusted networks.
+- The default host port is 9887, bound to the loopback interface. Set `DIM_PORT` to change it. There is one shared local profile and no authentication. Keep the loopback binding. Avoid exposing the server to untrusted networks.
 - Linux with openat2 support (kernel 5.6 or later) is required in the Docker host or VM. The image runs as UID/GID 1000. Set `DIM_UID` and `DIM_GID` if the drive belongs to another account. The process needs write access to `state/`. When reconstructing from a source archive, create `state/`, `examples/` and `../data/` before starting Compose.
 - Install from the browser's Install app or Add to Home Screen menu where supported. After a successful visit the service worker stores the shell, last complete catalog and viewed artwork in the browser. Clear site data to remove that local copy. Streaming, saving changes and rescanning require the server. No video files are saved in the browser's offline cache.
 - A browser can play only its supported codecs directly. If decoding fails, **Convert to MP4** requests one software encode at a time using H.264/AAC. This can take a while and needs free space on the Docker host. Playback waits for the complete file. A conversion times out after four hours. Remove the container with `docker compose down` to reclaim this temporary storage.
@@ -89,7 +89,7 @@ AGPLv3, see [LICENSE.md](LICENSE.md). The footer links to a build-time archive o
 
 ## Behind Dim
 
-Open [Behind Dim](http://localhost:9887/report.html) from the main navigation to watch the captioned 30-second launch film and read the production report. The browser edition supports chapter links, video segment selection and a reading indicator. The player uses native media controls.
+Choose **Behind Dim** in the main navigation to watch the captioned 30-second launch film and read the production report. The browser edition supports chapter links, video segment selection and a reading indicator. The player uses native media controls.
 
 The [Typst source](web/report.typ) builds [the PDF](web/report.pdf) and [the HTML article](web/report.html) with `make report` using Typst 0.14.2 with DejaVu Sans and DejaVu Sans Mono. HTML export is experimental. Both editions are checked in so the normal Docker build works without Typst. Run `docker compose up -d --build` after a report change. The build compiles `src/report.c` to WebAssembly for the video cues and reading indicator.
 
