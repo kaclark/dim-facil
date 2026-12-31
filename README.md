@@ -2,6 +2,21 @@
 
 A self-hosted, multi-user C port of the media-library and playback experience in [Dusk-Labs/Dim](https://github.com/Dusk-Labs/dim/tree/d9a4bd0b7e985398ee4f494bf6da8884ab84b8ef). The server uses facil.io, SQLite and FFmpeg. Clang compiles the interface to WebAssembly. The green and charcoal interface uses original Dim branding.
 
+![Dim’s desktop home screen with Charge featured above the Recently Added row](docs/desktop.jpg)
+
+<p>
+  <img src="docs/details.jpg" alt="Signed-in view of Spring with Resume and My List controls" width="74%">
+  <img src="docs/mobile.jpg" alt="Mobile home page showing Spring and guest playback" width="22%">
+</p>
+
+These screenshots show a demo library of Blender open films. [Film and artwork credits](web/credits.html) © Blender Foundation.
+
+## Who can watch
+
+**Guest playback is on by default in Compose after administrator setup.** Anyone who can reach the server can browse, search and stream every indexed movie, including new files added to the watched folders. Guests can request compatibility and DASH encodes, which share the server’s single encoder and use temporary disk space. Set `DIM_GUESTS=0` in `.env` and run `docker compose up -d` to require sign-in for playback.
+
+Choose **Sign in** for My List and Continue Watching. Dim skips progress updates for guests. Only administrators can manage accounts, run manual scans or change metadata matches.
+
 ## Start and stop
 
 Run the following from the movies folder with Docker Engine and the Compose plugin running. The first build needs network access to Debian packages. Subsequent starts can use the image offline.
@@ -35,7 +50,7 @@ The container does not restart automatically. On the same host use `docker compo
 
 1. Copy videos to `../data/`. Subfolders work. The container mounts the folder read-only.
 2. Dim watches both mounts recursively with Linux inotify. After a file closes or moves, allow time for probing and the browser’s six-second refresh. The server also scans at startup and periodically. Administrators can use **Rescan Library** from the profile menu.
-3. Select a card for details. Use **Play**, **My List** or the episode picker. Press **/** for search. The player offers browser-native seeking, fullscreen, and captions when available. Closing playback saves the position. Completed videos leave Continue Watching.
+3. Select a card for details. Use **Play** or the episode picker. Press **/** for search. The player offers browser-native seeking, fullscreen, and captions when available. For signed-in viewers, closing playback saves the position. Completed videos leave Continue Watching.
 
 A typical layout is shown below. Metadata, artwork and captions are optional and share the video's base filename.
 
@@ -89,7 +104,7 @@ Run `docker compose up -d` and check **My account** for the active encoder. Set 
 
 - The default host port is 9887, bound to the loopback interface. Set `DIM_PORT` to change it. Keep this binding. For remote access, use a trusted HTTPS reverse proxy that overwrites `X-Forwarded-Proto` with `https`. Set `DIM_SECURE_COOKIE=1` for HTTPS-only access. The server stores libsodium password hashes and hashed session tokens. Browser sessions expire in seven days. Password changes and disabling a user revoke existing sessions. Keep the drive and its backups private. FAT32 cannot enforce per-file Unix permissions.
 - Linux with openat2 support (kernel 5.6 or later) is required in the Docker host or VM. The image runs as UID/GID 1000. Set `DIM_UID` and `DIM_GID` if the drive belongs to another account. The process needs write access to `state/`. When reconstructing from a source archive, create `state/`, `examples/` and `../data/` before starting Compose.
-- Install from the browser's Install app or Add to Home Screen menu where supported. The worker caches public assets including the shell and report. The catalog, personal artwork and streams require authentication and stay out of the offline cache. The launch film, report, credits, sample artwork and source archive remain public.
+- Install from the browser's Install app or Add to Home Screen menu where supported. The worker caches public assets including the shell and report. The catalog, library artwork and streams stay out of the offline cache. The launch film, report, credits, sample artwork and source archive remain public.
 - If direct decoding fails, **Convert to MP4** prepares a complete H.264/AAC compatibility copy using the first audio stream.
 - The current UI reads up to 10,000 titles. Search matches titles, genres and years with ASCII case folding. Only use trusted media. Hidden entries, symlinks and directories deeper than 40 levels are skipped.
 
@@ -110,7 +125,7 @@ The new server modules are `src/accounts.c`, `src/matching.c`, `src/watch.c` and
 
 The Docker build compiles both binaries from source. The optional native build uses a C11 compiler, development headers for SQLite, libsodium and libcurl, Clang 15 and LLD 15. Run `make` on an executable filesystem. The flash drive's mount flags may prevent running a native binary directly. The Docker image runs it on the container filesystem.
 
-After building, run `python3 tests/smoke.py` with Docker, Python 3 and FFmpeg on the host. It launches a temporary container with generated fixtures and an ephemeral loopback port. It checks account setup, migration, permissions, session revocation, scanning, subtitles, thumbnails, byte ranges, persistence, MP4 conversion, multi-audio DASH output, filesystem events and PWA assets. It leaves the live library untouched.
+After building, run `python3 tests/smoke.py` with Docker, Python 3 and FFmpeg on the host. It launches a temporary container with generated fixtures and an ephemeral loopback port. It checks guest playback, history isolation, account setup, migration, permissions, session revocation, scanning, subtitles, thumbnails, byte ranges, persistence, MP4 conversion, multi-audio DASH output, filesystem events and PWA assets. It leaves the live library untouched.
 
 ## Licensing
 

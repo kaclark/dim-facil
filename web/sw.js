@@ -1,13 +1,13 @@
 // Cache only public assets. Never store authenticated library responses.
-const cacheName = "dim-shell-3";
+const cacheName = "dim-shell-4";
 const shell = [
   "/",
-  "/style.css",
+  "/style.css?v=4",
   "/dm.woff2",
-  "/bridge.js",
-  "/accounts.js",
-  "/media.js",
-  "/app.wasm",
+  "/bridge.js?v=4",
+  "/accounts.js?v=4",
+  "/media.js?v=4",
+  "/app.wasm?v=4",
   "/manifest.json",
   "/icon-192.png",
   "/icon-512.png",
@@ -39,7 +39,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request,
     url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== location.origin || req.headers.has("range")) return;
-  if (!url.pathname.startsWith("/art/") && !shell.includes(url.pathname)) return;
+  if (!url.pathname.startsWith("/art/") && !shell.includes(url.pathname + url.search)) return;
   event.respondWith(
     (async () => {
       const cache = await caches.open(cacheName);

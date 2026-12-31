@@ -81,6 +81,10 @@ static bool body_text(Http *h, char *dest, size_t cap) {
     dest[value.len] = 0;
     return true;
 }
+static bool guests_enabled(void) {
+    const char *setting = getenv("DIM_GUESTS");
+    return !need_setup() && setting && !strcmp(setting, "1");
+}
 static void request(Http *h) {
     fio_str_info_s method = fio_http_method(h), path = fio_http_path(h);
     bool post = equals(method, "POST");
@@ -95,10 +99,10 @@ static void request(Http *h) {
     fio_str_info_s cookie = fio_http_cookie(h, "dim_sid", 7);
     Viewer v = identify(cookie.buf, cookie.len);
     if (!post && equals(path, "/api/session")) {
-        return json(
-            h, sqlite3_mprintf(
-                   "{\"setup\":%d,\"user\":\"%s\",\"admin\":%d,\"revision\":%u,\"encoder\":\"%s\"}",
-                   need_setup(), v.name, v.admin, revision(), encoder_name()));
+        return json(h, sqlite3_mprintf("{\"setup\":%d,\"user\":\"%s\",\"admin\":%d,\"guests\":%d,"
+                                       "\"revision\":%u,\"encoder\":\"%s\"}",
+                                       need_setup(), v.name, v.admin, guests_enabled(), revision(),
+                                       encoder_name()));
     }
     if (post) {
         const char *actions[] = {"setup",    "login", "logout", "users",
@@ -125,7 +129,9 @@ static void request(Http *h) {
             return reply(h, status, status == 200 ? "ok" : "Account request failed");
         }
     }
-    if (!v.id) return reply(h, 401, "Sign in");
+    if (!v.id && !guests_enabled()) return reply(h, 401, "Sign in");
+    if (!v.id && (equals(path, "/api/users") || equals(path, "/api/scan")))
+        return reply(h, 401, "Sign in");
     if (!post && equals(path, "/api/users")) {
         if (!v.admin) return reply(h, 403, "Administrator required");
         return json(h, users());
@@ -147,6 +153,15 @@ static void request(Http *h) {
     sscanf(route, "/api/%23[a-z]/%10[0-9]%n", kind, key, &n);
     long long id, value;
     if (!n || !number(key, &id) || !id || id > INT_MAX) return reply(h, 404, "Not found");
+    // Guests may read playback assets and request the shared, single-slot encoder.
+    // Deny all other routes by default, including every per-viewer mutation.
+    if (!v.id) {
+        bool encode = (!strcmp(kind, "dash") || !strcmp(kind, "convert")) && !route[n];
+        bool playback = !post && (!strcmp(kind, "stream") || !strcmp(kind, "art") ||
+                                  !strcmp(kind, "captions") || !strcmp(kind, "tracks") ||
+                                  !strcmp(kind, "compatible") || !strcmp(kind, "dash"));
+        if (!encode && !playback) return reply(h, 401, "Sign in");
+    }
     if (!post && route[n] == '/' && !strcmp(kind, "dash")) {
         char asset[110];
         snprintf(asset, sizeof asset, "dash/%s", route + n + 1);

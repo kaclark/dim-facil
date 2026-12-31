@@ -18,3 +18,7 @@ web/app.wasm
 !tests/
 !tests/**
 web/report.wasm
+
+!docs/
+docs/*
+!docs/*.jpg

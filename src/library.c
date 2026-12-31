@@ -468,7 +468,7 @@ char *catalog(int user) {
                     "coalesce(r.genre,m.genre),coalesce(r.description,m.description),"
                     "season,episode,sub,duration,height,art,coalesce(h.saved,0),"
                     "coalesce(h.delta,0),coalesce(h.watched,0),mtime,coalesce(r.external,'') "
-                    "FROM media m LEFT JOIN history h ON h.mid=m.id AND h.uid=?3 "
+                    "FROM media m LEFT JOIN history h ON ?3>0 AND h.mid=m.id AND h.uid=?3 "
                     "LEFT JOIN matches r ON r.mid=m.id "
                     "WHERE present=1 AND (sample=0 OR ?1) "
                     "ORDER BY sample,CASE WHEN sample=1 THEN rank ELSE -m.id END LIMIT ?2");
@@ -490,6 +490,7 @@ char *catalog(int user) {
     return data;
 }
 bool update(int user, int id, bool saved, int value) {
+    if (user <= 0) return false;
     sqlite3 *db = connect_db();
     sqlite3_stmt *s = prepare(
         db,

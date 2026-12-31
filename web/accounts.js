@@ -89,7 +89,7 @@ async function change(path, ...values) {
 }
 function signIn(setup) {
   const gate = $("#gate");
-  sheet(gate, setup ? "Create your administrator" : "Welcome back", true);
+  sheet(gate, setup ? "Create your administrator" : "Welcome back", !viewer.guests);
   const fields = [
     input("Username", "username"),
     input(
@@ -207,6 +207,7 @@ function matchMovie({ find, match }) {
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
+  if (b?.hasAttribute("data-login")) signIn(false);
   if (b?.id === "manage") account();
   if (b?.id === "logout") {
     try {
@@ -220,14 +221,16 @@ document.addEventListener("click", async (e) => {
 });
 async function authenticate() {
   viewer = await (await request("session")).json();
-  if (!viewer.user) return signIn(viewer.setup);
-  app.role(viewer.admin);
-  $(".profile span").textContent = viewer.user[0].toUpperCase();
+  if (!viewer.user && !viewer.guests) return signIn(viewer.setup);
+  app.role(viewer.admin, viewer.user ? 1 : 0);
+  $(".tools [data-login]").hidden = !!viewer.user;
+  $(".profile").hidden = $('nav [data-a="3"]').hidden = !viewer.user;
+  if (viewer.user) $(".profile span").textContent = viewer.user[0].toUpperCase();
   await refresh();
   async function check() {
     try {
       const next = await (await request("session")).json();
-      if (next.user !== viewer.user) return location.reload();
+      if (next.user !== viewer.user || next.guests !== viewer.guests) return location.reload();
       if (!refreshing && !document.querySelector("dialog[open]") && next.revision !== viewer.revision) {
         viewer = next;
         await refresh();

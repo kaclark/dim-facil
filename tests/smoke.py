@@ -61,6 +61,24 @@ def catalog():
     return [row.split("\t") for row in items]
 
 
+def check_guest():
+    session = json.loads(request("/api/session")[0])
+    assert session["guests"] and not session["user"] and not session["admin"]
+    rows = wait_for(catalog)
+    assert all(row[11:14] == ["0", "0", "0"] for row in rows)
+    ident = next(row[0] for row in rows if row[1] == "Movie & Friends")
+    request("/api/users", status=401)
+    for path in ["save/" + ident + "/1", "progress/" + ident + "/2", "scan", "users",
+                 "find/" + ident, "match/" + ident, "toggle", "reset", "password"]:
+        request("/api/" + path, post=True, status=401)
+    assert request("/api/art/" + ident)[0].startswith(b"\xff\xd8")
+    assert b"WEBVTT" in request("/api/captions/" + ident)[0]
+    part, _ = request("/api/stream/" + ident, headers={"Range": "bytes=0-63"}, status=206)
+    assert part == source.read_bytes()[:64]
+    with sqlite3.connect(state / "dim.db") as db:
+        assert not db.execute("SELECT 1 FROM history WHERE uid=0").fetchone()
+
+
 def exercise():
     global origin, cookie
     wait_for(lambda: request("/health")[0] == b"ok")
@@ -116,6 +134,7 @@ def exercise():
     request("/api/progress/" + ident + "/3", post=True)
     owner = cookie
     cookie = ""
+    check_guest()
     request("/api/login", data="viewer\nincorrect", status=401)
     request("/api/login", data="viewer\nanother password")
     assert all(row[11:13] == ["0","0"] for row in catalog())
@@ -126,7 +145,7 @@ def exercise():
     viewer, cookie = cookie, owner
     request("/api/toggle", data="viewer")
     cookie = viewer
-    request("/api/catalog", status=401)
+    check_guest()
     request("/api/login", data="viewer\nupdated password", status=401)
     cookie = owner
     request("/api/toggle", data="viewer")
@@ -136,13 +155,14 @@ def exercise():
     viewer = cookie
     request("/api/logout", post=True)
     cookie = viewer
-    request("/api/catalog", status=401)
+    check_guest()
     cookie = owner
     command("docker", "restart", container)
     origin = "http://" + command("docker", "port", container, "8000/tcp")
     wait_for(lambda: request("/health")[0] == b"ok")
     rows = wait_for(catalog)
     assert next(row for row in rows if row[0] == ident)[11:13] == ["1", "3"]
+    cookie = ""
     conversion = "/api/convert/" + ident
     request(conversion, post=True)
     wait_for(lambda: request(conversion)[0] == b"ready")
@@ -158,6 +178,7 @@ def exercise():
         assert request(f"{dash}/init-{i}.mp4")[0][4:8] == b"ftyp"
         assert b"moof" in request(f"{dash}/chunk-{i}-1.m4s")[0]
     request(dash + "/complete", status=404)
+    cookie = owner
     request("/api/scan", post=True, status=202)
     nested = shows / "New"
     nested.mkdir()
@@ -169,7 +190,7 @@ def exercise():
     source.unlink()
     wait_for(lambda: len(catalog() or []) == 2)
     request(path, status=404)
-    print("Passed accounts, migration, watcher, direct play, DASH, audio, conversion and PWA checks.")
+    print("Passed guest playback, accounts, migration, watcher, direct play, DASH, audio, conversion and PWA checks.")
 
 
 os.chdir(Path(__file__).resolve().parents[1])
@@ -193,7 +214,7 @@ with TemporaryDirectory() as work:
     show.with_suffix(".vtt").write_text("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n")
     (media / "ignored.avi").symlink_to(show.relative_to(media))
     container = command("docker", "run", "--detach", "--init",
-                        "--user", f"{os.getuid()}:{os.getgid()}", "-e", "DIM_SAMPLES=0",
+                        "--user", f"{os.getuid()}:{os.getgid()}", "-e", "DIM_SAMPLES=0", "-e", "DIM_GUESTS=1",
                         "-v", f"{state}:/state", "-v", f"{media}:/library:ro",
                         "-p", "127.0.0.1::8000", image)
     try:

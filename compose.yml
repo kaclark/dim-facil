@@ -11,6 +11,7 @@ services:
       - "./state:/state"
       - "./examples:/samples:ro"
     environment:
+      DIM_GUESTS: "${DIM_GUESTS:-1}"
       DIM_SAMPLES: "${DIM_SAMPLES:-1}"
       DIM_ENCODER: "${DIM_ENCODER:-auto}"
       DIM_SECURE_COOKIE: "${DIM_SECURE_COOKIE:-0}"

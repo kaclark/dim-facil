@@ -10,8 +10,9 @@ RUN make dim CC=clang-15
 RUN mkdir -p web && make web/app.wasm web/report.wasm
 COPY web web
 COPY tests tests
+COPY docs/*.jpg docs/
 COPY Dockerfile compose.yml compose.vaapi.yml LICENSE.md README.md restore.py .dockerignore ./
-RUN tar -czf source.tar.gz src vendor Makefile tests web Dockerfile compose.yml compose.vaapi.yml LICENSE.md README.md restore.py .dockerignore && mv source.tar.gz web/
+RUN tar -czf source.tar.gz src vendor Makefile tests docs web Dockerfile compose.yml compose.vaapi.yml LICENSE.md README.md restore.py .dockerignore && mv source.tar.gz web/
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsqlite3-0 curl libsodium23 ca-certificates mesa-va-drivers intel-media-va-driver && rm -rf /var/lib/apt/lists/*

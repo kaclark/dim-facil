@@ -68,7 +68,8 @@ async function refresh(rescan = false) {
       break;
     }
   } catch (error) {
-    if ($(".loading")) $(".loading").textContent = "Cannot load library. Reconnect and reload.";
+    if ($(".loading"))
+      $(".loading").textContent = "Could not load your library. Check the connection and try again.";
     toast(error.message);
   } finally {
     $("#scanning").hidden = true;
@@ -241,7 +242,9 @@ window.addEventListener("beforeinstallprompt", (event) => {
   installPrompt = event;
   document.body.classList.add("installable");
 });
-window.addEventListener("online", () => (viewer?.user ? refresh() : location.reload()));
+window.addEventListener("online", () =>
+  viewer?.user || viewer?.guests ? refresh() : location.reload(),
+);
 window.addEventListener("offline", () => ($("#offline").hidden = false));
 window.addEventListener("resize", layout);
 document.addEventListener(
@@ -287,11 +290,11 @@ document.addEventListener("keydown", (event) => {
   }
 });
 (async () => {
-  const module = await WebAssembly.instantiateStreaming(fetch("/app.wasm"), { browser });
+  const module = await WebAssembly.instantiateStreaming(fetch("/app.wasm?v=4"), { browser });
   app = module.instance.exports;
   if ("serviceWorker" in navigator) {
     try {
-      await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.register("/sw.js?v=4", { updateViaCache: "none" });
       const worker = navigator.serviceWorker;
       if (!worker.controller) {
         // ready can resolve before clients.claim() takes control of the first tab.

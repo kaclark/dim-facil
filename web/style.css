@@ -1093,10 +1093,10 @@ video {
 .sheet::backdrop {
   background: #090d12e6;
 }
-#gate:has(a)::backdrop {
+#gate:has(> div:first-child)::backdrop {
   background: radial-gradient(ellipse at top, #0e4140, #090d12 67%);
 }
-#gate:has(a) > div:first-child {
+#gate > div:first-child {
   font-size: 44px;
   letter-spacing: -3px;
   font-weight: 1000;
@@ -1206,4 +1206,16 @@ video {
   .playerTop select {
     max-width: 31vw;
   }
+}
+
+.tools [data-login] {
+  color: var(--accent);
+  white-space: nowrap;
+  padding: 0 14px;
+  border: 1px solid #1ce78388;
+  border-radius: 6px;
+}
+.tools [data-login]:hover {
+  background: var(--accent);
+  color: #0b0e12;
 }

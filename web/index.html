@@ -14,10 +14,10 @@
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="preload" href="/dm.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/style.css" />
-    <script src="/accounts.js" defer></script>
-    <script src="/media.js" defer></script>
-    <script src="/bridge.js" defer></script>
+    <link rel="stylesheet" href="/style.css?v=4" />
+    <script src="/accounts.js?v=4" defer></script>
+    <script src="/media.js?v=4" defer></script>
+    <script src="/bridge.js?v=4" defer></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -49,14 +49,15 @@
         <button data-a="0" aria-current="page">Home</button>
         <button data-a="1">Movies</button>
         <button data-a="2">TV Shows</button>
-        <button data-a="3">My List</button>
+        <button data-a="3" hidden>My List</button>
         <a class="behind" href="/report.html">Behind Dim</a>
       </nav>
       <div class="tools">
         <button data-a="4" aria-label="Search">
           <svg><use href="#search" /></svg>
         </button>
-        <button data-a="15" class="profile" aria-label="Library settings" aria-haspopup="dialog">
+        <button data-login hidden>Sign in</button>
+        <button data-a="15" hidden class="profile" aria-label="Library settings" aria-haspopup="dialog">
           <span>D</span><svg><use href="#down" /></svg>
         </button>
       </div>

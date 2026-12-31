@@ -21,7 +21,7 @@ typedef struct {
 } Movie;
 static Movie items[MAX_ITEMS];
 static char data[24 * 1024 * 1024], html[6 * 1024 * 1024], query[512];
-static int admin;
+static int admin, signed_in;
 static int count, page, slide, used, detail = -1, playing = -1, limit = PAGE_SIZE, scan_state;
 static int nitems, indices[MAX_ITEMS], features[5], nfeatures;
 static const char *pages[] = {"Home",
@@ -225,10 +225,12 @@ static void actions(int i, int panel) {
     icon("play");
     raw(m->delta ? "Resume" : "Play");
     raw("</button>");
-    button(SAVE, i, m->saved ? "save selected" : "save",
-           m->saved ? "Remove from My List" : "Add to My List");
-    icon(m->saved ? "check" : "plus");
-    raw("My List</button>");
+    if (signed_in) {
+        button(SAVE, i, m->saved ? "save selected" : "save",
+               m->saved ? "Remove from My List" : "Add to My List");
+        icon(m->saved ? "check" : "plus");
+        raw("My List</button>");
+    }
     if (!panel) control(DETAIL, i, "info", "More information", "info");
     raw("</div>");
 }
@@ -420,7 +422,7 @@ static void render(void) {
     }
     raw("<footer>");
     button(SETTINGS, 0, "", 0);
-    raw("Manage Library</button>");
+    raw(signed_in ? "Manage Library</button>" : "About Dim</button>");
     if (count && *items[count - 1].art)
         raw("<a href=/credits.html>Open films by Blender Studio</a>");
     raw("<a href=/source.tar.gz download>Source code</a></footer>");
@@ -500,13 +502,18 @@ static void settings(void) {
     raw(". ");
     raw("Dim watches the library for changes.</p>");
     if (count == MAX_ITEMS) raw("<p>Showing the first 10,000 files.</p>");
-    raw("<div class=accountActions><button class=play id=manage>My account</button>");
+    raw("<div class=accountActions>");
+    if (signed_in)
+        raw("<button class=play id=manage>My account</button>");
+    else
+        raw("<button class=play data-login>Sign in</button>");
     if (admin) {
         button(SCAN, 0, "save", 0);
         icon("refresh");
         raw("Rescan Library</button>");
     }
-    raw("<button class=save id=logout>Sign out</button></div><h3>Install Dim</h3><p>Use Install "
+    if (signed_in) raw("<button class=save id=logout>Sign out</button>");
+    raw("</div><h3>Install Dim</h3><p>Use Install "
         "app or Add to Home Screen in "
         "your browser menu. Playback requires the local server.</p>");
     button(INSTALL, 0, "save install", 0);
@@ -568,7 +575,7 @@ EXPORT(saved) void saved(int id, int value) {
     notify(value ? "Added to My List" : "Removed from My List");
 }
 EXPORT(progress) void progress(int at, int duration, int force, int timestamp) {
-    if (playing < 0) return;
+    if (!signed_in || playing < 0) return;
     Movie *m = items + playing;
     if (duration > 0) m->duration = duration;
     if (at <= 0 && !force) return;
@@ -623,7 +630,7 @@ EXPORT(act) void act(int a, int i) {
         play(items[i].id, a == RESTART ? 0 : items[i].delta, items[i].captions, items[i].title);
         break;
     case SAVE:
-        write_value(1, items[i].id, !items[i].saved);
+        if (signed_in) write_value(1, items[i].id, !items[i].saved);
         break;
     case PREV:
     case NEXT:
@@ -667,7 +674,10 @@ EXPORT(act) void act(int a, int i) {
 
 // Use the lower rendition to start, and reserve more headroom on an upshift.
 // Both renditions use a common four-second segment clock.
-EXPORT(role) void role(int flag) { admin = flag; }
+EXPORT(role) void role(int flag, int logged_in) {
+    admin = flag;
+    signed_in = logged_in;
+}
 EXPORT(quality) int quality(int kbps, int high, int buffered, int previous, int preference) {
     if (preference) return preference == 2;
     if (buffered < 3) return 0;

@@ -102,7 +102,7 @@
             <p><strong>Progress.</strong> The original database code in <code>dim-database/src/progress.rs</code> stores time against a user and media record. This version keeps separate saved lists, positions and timestamps for each viewer. Returning to a title on the same server restores its last position.</p>
             <p><strong>Transport.</strong> The reference stream routes coordinate manifests and chunks. This implementation supports direct file delivery and HTTP byte ranges, plus on-demand MP4 and adaptive DASH encoding. Chapter 8 explains how the player switches quality and audio.</p>
             <h3>Who can watch</h3>
-            <p>A one-time code on the drive authorizes the first administrator, who inherits the old shared watch history. The administrator creates viewer accounts. The server verifies passwords with libsodium and checks a session cookie before returning the catalog, personal artwork, captions or any media bytes. Disabling access revokes that viewer’s sessions. The port has its own schema and protocol.</p>
+            <p>A one-time code on the drive authorizes the first administrator, who inherits the old shared watch history. The administrator creates viewer accounts. Compose enables guest access after setup. Anyone with access to the site can browse and play the full library. Sign-in adds private lists and playback positions. The server verifies passwords with libsodium. Disabling an account revokes its sessions. The port has its own schema and protocol.</p>
             <h3>Dependencies and licenses</h3>
             <p>The server compiles against the <a href="https://github.com/facil-io/cstl/tree/983fbecaf4ec3397c945e0125068478be4415ed4">facil.io C STL header at 983fbec</a> under MIT. The application source ships under AGPLv3. DM Sans has its own SIL Open Font License. The Source code link serves an archive generated at build time.</p>
           </section>
@@ -137,7 +137,7 @@
             <h3>The visual design</h3>
             <p>The dark background and green primary action echo the requested streaming-service style. DM Sans, the Dim wordmark, outlines, title artwork and spacing establish the hierarchy. Large screens put text beside a landscape backdrop. On a phone, the picture moves above the controls. Media queries keep the main buttons within reach. The app honors reduced-motion preferences in its CSS.</p>
             <h3>What offline means</h3>
-            <p>The manifest defines standalone launch behavior and icons. The service worker caches the shell, report and public assets. It deletes the previous shared library cache on activation. Reading private titles and artwork, playing media and saving changes require the server. The browser checks for a changed catalog revision every six seconds while signed in.</p>
+            <p>The manifest defines standalone launch behavior and icons. The service worker caches the shell, report and public assets. It deletes the previous shared library cache on activation. Browsing the catalog, playing media and saving changes require the server. The browser checks for a new catalog revision every six seconds.</p>
           </section>
           <section id="playback">
             <p><span class="number">Chapter 08</span></p>
@@ -145,7 +145,7 @@
             <h3>An ordinary play request</h3>
             <p>Play opens a native HTML video element and assigns a stream URL such as <code>/api/stream/11</code>. The server resolves the ID to a present database entry, opens it under the correct root and derives the MIME type. The number is an example. Each database assigns its own IDs.</p>
             <p>The browser may only need a section of the file. Asking for bytes 200 through 299 means exactly 100 bytes because both endpoints count. A successful request receives status 206 and a Content-Range header with the selected offsets and full length. The server passes the file descriptor, starting offset and byte count to facil.io.</p>
-            <p>To inspect a range, open the network panel while signed in and seek within the movie. Select the stream request and compare its Range and Content-Range headers. Requests without a valid session receive status 401.</p>
+            <p>To inspect a range, open the network panel and seek within the movie. Select the stream request and compare its Range and Content-Range headers. Set <code>DIM_GUESTS=0</code> to restrict playback to signed-in viewers.</p>
             <p>The server accepts a single closed, open-ended or suffix range. It clamps an oversized end to the last byte and rejects unsatisfiable or multiple ranges with status 416. Seeking relies on the browser understanding the video’s container index and codec. A successful HTTP response alone cannot prove a decoder works.</p>
             <h3>When conversion helps</h3>
             <p>An MP4 filename describes a container. The streams inside might use AV1, H.264 or another codec. If native playback fails, Convert to MP4 asks FFmpeg for a compatibility copy. It selects the first video stream and optional first audio stream, encodes H.264 with 4:2:0 pixel format, and encodes stereo AAC. The width is limited to 1920 pixels.</p>
