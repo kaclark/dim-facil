@@ -1,0 +1,17 @@
+name: dim-drive
+services:
+  dim:
+    build: .
+    init: true
+    user: "${DIM_UID:-1000}:${DIM_GID:-1000}"
+    ports:
+      - "127.0.0.1:${DIM_PORT:-9887}:8000"
+    volumes:
+      - "${DIM_MEDIA:-../data}:/library:ro"
+      - "./state:/state"
+      - "./examples:/samples:ro"
+    environment:
+      DIM_SAMPLES: "${DIM_SAMPLES:-1}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]

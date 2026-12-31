@@ -1,0 +1,120 @@
+"""Exercise an isolated instance using temporary media and state, never the user's library."""
+from pathlib import Path
+from subprocess import check_output
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+import os
+
+
+def command(*args):
+    return check_output(args, text=True).strip()
+
+
+def request(path, *, post=False, headers=None, status=200):
+    headers = dict(headers or {})
+    if post:
+        headers["X-Dim"] = "1"
+    req = Request(origin + path, headers=headers, method="POST" if post else "GET")
+    try:
+        response = urlopen(req, timeout=5)
+    except HTTPError as error:
+        response = error
+    with response:
+        assert response.status == status, (path, response.status)
+        return response.read(), response.headers
+
+
+def wait_for(check):
+    deadline = monotonic() + 30
+    while monotonic() < deadline:
+        try:
+            value = check()
+            if value:
+                return value
+        except (URLError, ConnectionError):
+            pass
+        sleep(0.2)
+    raise TimeoutError(check)
+
+
+def catalog():
+    data, _ = request("/api/catalog")
+    state, *items = data.decode().splitlines()
+    if state == "1":
+        return None
+    assert state == "0"
+    return [row.split("\t") for row in items]
+
+
+def exercise():
+    global origin
+    wait_for(lambda: request("/health")[0] == b"ok")
+    assert request("/app.wasm")[0].startswith(b"\x00asm")
+    assert b"manifest.json" in request("/")[0]
+    assert b"standalone" in request("/manifest.json")[0]
+    rows = wait_for(catalog)
+    assert len(rows) == 2, rows
+    film = next(row for row in rows if row[1] == "Movie & Friends")
+    episode = next(row for row in rows if row[1] == "Test Show")
+    assert episode[5:7] == ["1", "3"]
+    assert film[2] == "2019" and int(film[8]) == 6
+    ident = film[0]
+    assert request("/api/art/" + ident)[0].startswith(b"\xff\xd8")
+    assert b"WEBVTT" in request("/api/captions/" + ident)[0]
+    assert b"Hello" in request("/api/captions/" + episode[0])[0]
+    path = "/api/stream/" + ident
+    content = source.read_bytes()
+    assert request(path)[0] == content
+    for spec, expected in [("17-109", content[17:110]), ("-64", content[-64:]),
+                           ("123-", content[123:]), ("0-99999999", content)]:
+        data, headers = request(path, headers={"Range": "bytes=" + spec}, status=206)
+        assert data == expected and "Content-Range" in headers
+    for spec in ["-0", "34-1", "0-1,4-5", "99999999-", "abc-"]:
+        request(path, headers={"Range": "bytes=" + spec}, status=416)
+    request("/api/stream/999999", status=404)
+    request("/api/save/" + ident + "/1", post=True)
+    request("/api/progress/" + ident + "/3", post=True)
+    command("docker", "restart", container)
+    origin = "http://" + command("docker", "port", container, "8000/tcp")
+    wait_for(lambda: request("/health")[0] == b"ok")
+    rows = wait_for(catalog)
+    assert next(row for row in rows if row[0] == ident)[11:13] == ["1", "3"]
+    conversion = "/api/convert/" + ident
+    request(conversion, post=True)
+    wait_for(lambda: request(conversion)[0] == b"ready")
+    assert request("/api/compatible/" + ident)[0][4:8] == b"ftyp"
+    source.unlink()
+    request("/api/scan", post=True, status=202)
+    assert len(wait_for(catalog)) == 1
+    request(path, status=404)
+    print("Passed library, playback, range, conversion, persistence, rescan, and PWA checks.")
+
+
+os.chdir(Path(__file__).resolve().parents[1])
+image = os.getenv("DIM_TEST_IMAGE", "dim-drive-dim")
+with TemporaryDirectory() as work:
+    state, media = Path(work, "state"), Path(work, "media")
+    state.mkdir()
+    media.mkdir()
+    source = media / "Movie.2019.avi"
+    command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=12:d=6",
+            "-c:v", "mpeg4", str(source))
+    source.with_suffix(".json").write_text('{"title":"Movie & Friends","genre":"Drama"}')
+    source.with_suffix(".srt").write_text("1\n00:00:00,000 --> 00:00:02,000\nHello\n")
+    shows = media / "Series"
+    shows.mkdir()
+    show = shows / "Test.Show.S01E03.avi"
+    show.write_bytes(source.read_bytes())
+    show.with_suffix(".vtt").write_text("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n")
+    (media / "ignored.avi").symlink_to(show.relative_to(media))
+    container = command("docker", "run", "--detach", "--init",
+                        "--user", f"{os.getuid()}:{os.getgid()}", "-e", "DIM_SAMPLES=0",
+                        "-v", f"{state}:/state", "-v", f"{media}:/library:ro",
+                        "-p", "127.0.0.1::8000", image)
+    try:
+        origin = "http://" + command("docker", "port", container, "8000/tcp")
+        exercise()
+    finally:
+        command("docker", "rm", "-f", container)
